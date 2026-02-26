@@ -1,199 +1,240 @@
-🚀 Kubernetes Cluster Setup on AWS using kubeadm
+# 🚀 Kubernetes Cluster Setup on AWS using kubeadm
 
 This guide provides step-by-step instructions to set up a Kubernetes cluster on AWS EC2 instances using kubeadm.
 
-📌 Prerequisites
+---
 
-Ubuntu OS (Xenial or later)
+## 📌 Prerequisites
 
-sudo privileges
+- Ubuntu OS (Xenial or later)
+- sudo privileges
+- Internet access
+- AWS EC2 instance type: **t2.medium or higher**
+- All instances must be in the same Security Group
 
-Internet access
+---
 
-AWS EC2 instance type: t2.medium or higher
+# ☁️ AWS Setup
 
-All instances must be in the same Security Group
+## 🔐 Security Group Configuration
 
-☁️ AWS Setup
-🔐 Security Group Configuration
+Ensure the following ports are allowed:
 
-Ensure:
+- **Port 22** → SSH Access  
+- **Port 6443** → Kubernetes API Server  
 
-Port 22 → For SSH access
+---
 
-Port 6443 → For Kubernetes API Server (required for worker nodes to join)
+## 🖥️ EC2 Instance Setup
 
-Step 1: Create or Identify Security Group
-1️⃣ Login to AWS Console
+Perform the following steps on **BOTH Master & Worker Nodes**
 
-Go to EC2 Dashboard
+---
 
-Click Security Groups under Network & Security
+## 1️⃣ Disable Swap
 
-2️⃣ Create New Security Group
-
-Click Create Security Group and provide:
-
-Name: Kubernetes-Cluster-SG
-
-Description: Kubernetes Cluster Security Group
-
-VPC: Default or your required VPC
-
-3️⃣ Add Inbound Rules
-Allow SSH (Port 22)
-
-Type: SSH
-
-Port: 22
-
-Source: 0.0.0.0/0 (or your IP)
-
-Allow Kubernetes API (Port 6443)
-
-Type: Custom TCP
-
-Port: 6443
-
-Source: 0.0.0.0/0 (or specific IP range)
-
-Click Create Security Group
-
-Step 2: Attach Security Group to EC2 Instances
-
-While launching EC2 instances:
-
-Under Configure Security Group
-
-Select: Kubernetes-Cluster-SG
-
-⚠️ Note: Security group rules can be modified later if needed.
-
-🖥️ EC2 Instance Setup
-
-Perform the following steps on BOTH Master & Worker Nodes
-
-1️⃣ Disable Swap
+```bash
 sudo swapoff -a
-2️⃣ Load Required Kernel Modules
+```
+
+---
+
+## 2️⃣ Load Required Kernel Modules
+
+```bash
 cat <<EOF | sudo tee /etc/modules-load.d/k8s.conf
 overlay
 br_netfilter
 EOF
+```
+
+```bash
 sudo modprobe overlay
 sudo modprobe br_netfilter
-3️⃣ Configure Sysctl Parameters
+```
+
+---
+
+## 3️⃣ Configure Sysctl Parameters
+
+```bash
 cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
 net.bridge.bridge-nf-call-iptables = 1
 net.bridge.bridge-nf-call-ip6tables = 1
 net.ipv4.ip_forward = 1
 EOF
+```
+
+```bash
 sudo sysctl --system
+```
 
-Verify:
+### ✅ Verify
 
+```bash
 lsmod | grep br_netfilter
 lsmod | grep overlay
-📦 Install Containerd (Container Runtime)
+```
+
+---
+
+# 📦 Install Containerd (Container Runtime)
+
+```bash
 sudo apt-get update
 sudo apt-get install -y ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
+```
+
+```bash
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+```
+
+```bash
 sudo apt-get update
 sudo apt-get install -y containerd.io
+```
 
-Generate default configuration and modify:
+## Generate Default Configuration
 
-containerd config default | sed -e 's/SystemdCgroup = false/SystemdCgroup = true/' -e 's/sandbox_image = "registry.k8s.io\/pause:3.6"/sandbox_image = "registry.k8s.io\/pause:3.9"/' | sudo tee /etc/containerd/config.toml
+```bash
+containerd config default | sed -e 's/SystemdCgroup = false/SystemdCgroup = true/' \
+-e 's/sandbox_image = "registry.k8s.io/pause:3.6"/sandbox_image = "registry.k8s.io/pause:3.9"/' \
+| sudo tee /etc/containerd/config.toml
+```
 
-Restart and verify:
-
+```bash
 sudo systemctl restart containerd
 sudo systemctl status containerd
-☸️ Install Kubernetes Components
+```
+
+---
+
+# ☸️ Install Kubernetes Components
+
+```bash
 sudo apt-get update
 sudo apt-get install -y apt-transport-https ca-certificates curl gpg
+```
+
+```bash
 curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.29/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+```
+
+```bash
 echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.29/deb/ /' | sudo tee /etc/apt/sources.list.d/kubernetes.list
+```
+
+```bash
 sudo apt-get update
 sudo apt-get install -y kubelet kubeadm kubectl
 sudo apt-mark hold kubelet kubeadm kubectl
-🎯 Master Node Setup (Execute ONLY on Master)
-1️⃣ Initialize the Cluster
+```
+
+---
+
+# 🎯 Master Node Setup (Execute ONLY on Master)
+
+## 1️⃣ Initialize the Cluster
+
+```bash
 sudo kubeadm init
-2️⃣ Configure kubeconfig for kubectl
+```
+
+---
+
+## 2️⃣ Configure kubeconfig
+
+```bash
 mkdir -p "$HOME"/.kube
 sudo cp -i /etc/kubernetes/admin.conf "$HOME"/.kube/config
 sudo chown "$(id -u)":"$(id -g)" "$HOME"/.kube/config
-3️⃣ Install Network Plugin (Calico)
+```
+
+---
+
+## 3️⃣ Install Network Plugin (Calico)
+
+```bash
 kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.26.0/manifests/calico.yaml
-4️⃣ Generate Join Command
+```
+
+---
+
+## 4️⃣ Generate Join Command
+
+```bash
 kubeadm token create --print-join-command
+```
 
-Copy the generated join command.
+Copy the generated command.
 
-👷 Worker Node Setup
+---
 
-Execute on ALL Worker Nodes
+# 👷 Worker Node Setup
 
-1️⃣ Reset (Pre-flight Cleanup)
+## 1️⃣ Reset (If Needed)
+
+```bash
 sudo kubeadm reset
-2️⃣ Join the Cluster
+```
 
-Paste the join command from Master node.
+---
 
-⚠️ Important:
+## 2️⃣ Join the Cluster
 
-Add sudo at beginning
+Example format:
 
-Add --v=5 at end
-
-Ensure CRI socket is defined
-
-Example Format:
+```bash
 sudo kubeadm join <MASTER_PRIVATE_IP>:6443 \
 --token <TOKEN> \
 --discovery-token-ca-cert-hash sha256:<HASH> \
 --cri-socket "unix:///run/containerd/containerd.sock" \
 --v=5
-✅ Verify Cluster
+```
+
+---
+
+# ✅ Verify Cluster
 
 On Master Node:
 
+```bash
 kubectl get nodes
+```
 
 Expected Output:
 
-Master node → Ready
+- Master → Ready  
+- Worker → Ready  
 
-Worker nodes → Ready
+---
 
-🎉 Kubernetes Cluster Setup Completed
+# 📌 Important Notes
+
+- Ensure all nodes can communicate internally.
+- Security group must allow port 6443.
+- Always use t2.medium or higher.
+- Swap must remain disabled.
+
+If any issue occurs:
+
+```bash
+journalctl -xeu kubelet
+```
+
+---
+
+# 🎉 Kubernetes Cluster Setup Completed
 
 You now have:
 
-1 Master Node
+- 1 Master Node  
+- Multiple Worker Nodes  
+- Calico Networking  
+- Containerd Runtime  
+- kubeadm Managed Cluster  
 
-Multiple Worker Nodes
-
-Calico Networking
-
-Containerd as runtime
-
-kubeadm managed cluster
-
-📌 Important Notes
-
-Ensure all nodes can communicate internally.
-
-Security group must allow port 6443.
-
-Always use t2.medium or higher.
-
-Swap must remain disabled.
-
-If any issue occurs, check logs:
-
-journalctl -xeu kubelet
+Happy Learning 🚀
